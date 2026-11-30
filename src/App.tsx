@@ -174,14 +174,24 @@ function NewInvoicePage(
 ) {
   const { supplierProfile, invoices, navigate, draft, setDraft, ...ed } = props;
 
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
   useEffect(() => {
-    if (!supplierProfile) return;
     setDraft(newInvoice(supplierProfile, invoices));
     ed.setClientQuery("");
     ed.setBuyerDropdownSuppressed(false);
     return () => setDraft(null);
-    // invoices záměrně mimo závislosti — obnova seznamu z API by neměla smazat rozpracovanou fakturu
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- init jen při vstupu / změně profilu dodavatele
+    // Init jen při vstupu na stránku — obnova seznamu ani profilu nesmí smazat rozpracovanou fakturu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    // Změna profilu dodavatele aktualizuje jen dodavatele, odběratel a položky zůstávají.
+    const current = draftRef.current;
+    if (!current) return;
+    setDraft({ ...current, supplier: structuredClone(supplierProfile) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supplierProfile]);
 
   if (!draft) {
