@@ -1405,9 +1405,10 @@ export default function App() {
 
     const next: Supplier = {
       ...supplierProfile,
-      name: seed.companyName || supplierProfile.name,
-      ico: seed.ico || supplierProfile.ico,
-      address: seed.address || supplierProfile.address,
+      // Údaje z registrace jen doplňují prázdná pole – nikdy nepřepisují to, co uživatel uložil.
+      name: supplierProfile.name.trim() || seed.companyName,
+      ico: supplierProfile.ico.trim() || seed.ico,
+      address: supplierProfile.address.trim() || seed.address,
       email: supplierProfile.email.trim() || currentUser.email.trim(),
     };
     const changed =
