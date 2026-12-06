@@ -3620,6 +3620,23 @@ function SupplierForm(props: {
         />
         <LabeledField label="Web" value={s.web} onChange={(v) => setS({ ...s, web: v })} />
         <p className="text-[11px] italic text-on-surface-variant/90">Podnikatel je zapsán v živnostenském rejstříku.</p>
+        <div className="flex justify-end gap-2 border-t border-outline-variant/30 pt-4">
+          <button
+            type="button"
+            onClick={props.onCancel}
+            className="px-4 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high geist-transition cursor-pointer"
+          >
+            Zrušit
+          </button>
+          <button
+            type="button"
+            disabled={props.busy || bankAccountBodyInvalid}
+            onClick={() => props.onSave(withBankAccounts(s, accounts))}
+            className="px-5 py-2 bg-primary text-on-primary rounded-lg text-sm font-semibold shadow-geist-md border border-primary/25 hover:brightness-105 active:scale-[0.98] geist-transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Uložit
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -4145,6 +4162,15 @@ function InvoiceEditor(props: {
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-outline pointer-events-none text-base"
                     />
                   </div>
+                )}
+                {!publicMode && !paidLocked && bankAccountOptions.length <= 1 && (
+                  <p className="text-[10px] text-on-surface-variant mt-1 ml-0.5">
+                    Další účty přidáte v{" "}
+                    <Link to="/nastaveni" className="text-primary font-semibold hover:underline">
+                      Nastavení
+                    </Link>
+                    .
+                  </p>
                 )}
               </div>
               <div>
