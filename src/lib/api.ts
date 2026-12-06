@@ -1,6 +1,6 @@
 import { fetchAresFromWeb } from "./ares";
 import { apiFetch } from "./http";
-import type { Buyer, Invoice, StoredInvoice, Supplier } from "./types";
+import type { Buyer, Invoice, StoredInvoice, Supplier, SupplierBankAccount } from "./types";
 
 function defaultSupplier(): Supplier {
   return {
@@ -17,6 +17,24 @@ function defaultSupplier(): Supplier {
   };
 }
 
+function normalizeBankAccounts(raw: unknown): SupplierBankAccount[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SupplierBankAccount[] = [];
+  raw.forEach((item, i) => {
+    if (!item || typeof item !== "object") return;
+    const a = item as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    out.push({
+      id: str(a.id) || `acc-${i}`,
+      label: str(a.label),
+      bankAccount: str(a.bankAccount),
+      iban: str(a.iban),
+      swift: str(a.swift),
+    });
+  });
+  return out;
+}
+
 function normalizeSupplier(raw: unknown): Supplier {
   const d = defaultSupplier();
   if (!raw || typeof raw !== "object") return d;
@@ -30,6 +48,7 @@ function normalizeSupplier(raw: unknown): Supplier {
     bankAccount: typeof s.bankAccount === "string" ? s.bankAccount : d.bankAccount,
     iban: typeof s.iban === "string" ? s.iban : d.iban,
     swift: typeof s.swift === "string" ? s.swift : d.swift,
+    bankAccounts: normalizeBankAccounts(s.bankAccounts),
     email: typeof s.email === "string" ? s.email : d.email,
     phone: typeof s.phone === "string" ? s.phone : d.phone,
     web: typeof s.web === "string" ? s.web : d.web,

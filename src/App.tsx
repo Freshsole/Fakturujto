@@ -54,7 +54,23 @@ import {
 import { isAresClientSearchQuery, mergeAresWithLocal, searchAresFromWeb } from "./lib/ares";
 import { buildBuyerDirectoryStats, type BuyerDirectoryEntry } from "./lib/buyer-directory";
 import { downloadInvoicePdf } from "./lib/invoice-html";
-import type { Buyer, Invoice, InvoiceStatus, LineItem, StoredInvoice, Supplier } from "./lib/types";
+import type {
+  Buyer,
+  Invoice,
+  InvoiceStatus,
+  LineItem,
+  StoredInvoice,
+  Supplier,
+  SupplierBankAccount,
+} from "./lib/types";
+import {
+  applyBankAccount,
+  bankAccountOptionLabel,
+  emptyBankAccount,
+  sameBankAccount,
+  supplierBankAccounts,
+  withBankAccounts,
+} from "./lib/bank-accounts";
 import { BankAccountField } from "./components/BankAccountField";
 import { EditorialDateField } from "./components/EditorialDateField";
 import { findCzechBankByCode, isValidAccountBody, parseStoredBankAccount } from "./data/bank-codes";
@@ -125,6 +141,8 @@ type InvoiceEditorRouteExtras = {
   busy: boolean;
   buyerDirectory: BuyerDirectoryEntry[];
   showPastBuyersDirectory: boolean;
+  /** Bankovní spojení z profilu dodavatele pro výběr na faktuře. */
+  supplierBankAccounts?: SupplierBankAccount[];
 };
 
 const LS_PENDING_FREE_INVOICE = "fakturujto_pending_free_invoice_v1";
@@ -202,6 +220,7 @@ function NewInvoicePage(
     <InvoiceEditor
       draft={draft}
       setDraft={setDraft}
+      supplierBankAccounts={ed.supplierBankAccounts}
       clientQuery={ed.clientQuery}
       setClientQuery={(v) => {
         ed.setBuyerDropdownSuppressed(false);
@@ -267,6 +286,7 @@ function EditInvoicePage(
     <InvoiceEditor
       draft={draft}
       setDraft={setDraft}
+      supplierBankAccounts={ed.supplierBankAccounts}
       clientQuery={ed.clientQuery}
       setClientQuery={(v) => {
         ed.setBuyerDropdownSuppressed(false);
@@ -988,6 +1008,11 @@ export default function App() {
 
   const buyerDirectoryStats = useMemo(() => buildBuyerDirectoryStats(invoices), [invoices]);
 
+  const profileBankAccounts = useMemo(
+    () => (supplierProfile ? supplierBankAccounts(supplierProfile) : []),
+    [supplierProfile],
+  );
+
   const onSettingsPage = location.pathname === "/nastaveni";
 
   useEffect(() => {
@@ -1671,6 +1696,7 @@ export default function App() {
             path="/vystavit-fakturu"
             element={
               <NewInvoicePage
+                supplierBankAccounts={profileBankAccounts}
                 supplierProfile={supplierProfile}
                 invoices={invoices}
                 navigate={navigate}
@@ -1699,6 +1725,7 @@ export default function App() {
             path="/faktura/:id"
             element={
               <EditInvoicePage
+                supplierBankAccounts={profileBankAccounts}
                 invoices={invoices}
                 navigate={navigate}
                 draft={draft}
@@ -3386,22 +3413,37 @@ function SupplierForm(props: {
   fetchAresByIco: (ico: string) => Promise<Buyer>;
 }) {
   const [s, setS] = useState(() => structuredClone(props.initial));
+  const [accounts, setAccounts] = useState<SupplierBankAccount[]>(() =>
+    structuredClone(supplierBankAccounts(props.initial)),
+  );
 
   useEffect(() => {
     setS(structuredClone(props.initial));
+    setAccounts(structuredClone(supplierBankAccounts(props.initial)));
   }, [props.initial]);
 
-  const onAutofillIbanSwift = useCallback((iban: string, swift: string | undefined) => {
-    setS((prev) => ({
-      ...prev,
-      iban,
-      ...(swift !== undefined ? { swift } : {}),
-    }));
+  const patchAccount = useCallback((id: string, patch: Partial<SupplierBankAccount>) => {
+    setAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   }, []);
 
-  const bankParts = parseStoredBankAccount(s.bankAccount);
-  const bankAccountBodyInvalid =
-    bankParts.body.trim() !== "" && !isValidAccountBody(bankParts.body);
+  const removeAccount = useCallback((id: string) => {
+    setAccounts((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      return next.length > 0 ? next : [emptyBankAccount()];
+    });
+  }, []);
+
+  const makeDefaultAccount = useCallback((id: string) => {
+    setAccounts((prev) => {
+      const picked = prev.find((a) => a.id === id);
+      return picked ? [picked, ...prev.filter((a) => a.id !== id)] : prev;
+    });
+  }, []);
+
+  const bankAccountBodyInvalid = accounts.some((a) => {
+    const body = parseStoredBankAccount(a.bankAccount).body;
+    return body.trim() !== "" && !isValidAccountBody(body);
+  });
 
   function applyBuyerFromAres(b: Buyer) {
     const addrLines = b.address
@@ -3432,7 +3474,7 @@ function SupplierForm(props: {
           <button
             type="button"
             disabled={props.busy || bankAccountBodyInvalid}
-            onClick={() => props.onSave(s)}
+            onClick={() => props.onSave(withBankAccounts(s, accounts))}
             className="px-5 py-2 bg-primary text-on-primary rounded-lg text-sm font-semibold shadow-geist-md border border-primary/25 hover:brightness-105 active:scale-[0.98] geist-transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Uložit
@@ -3535,13 +3577,37 @@ function SupplierForm(props: {
           />
           Neplátce DPH
         </label>
-        <BankAccountField
-          value={s.bankAccount}
-          onChange={(v) => setS({ ...s, bankAccount: v })}
-          onAutofillIbanSwift={onAutofillIbanSwift}
-        />
-        <LabeledField label="IBAN" value={s.iban} onChange={(v) => setS({ ...s, iban: v })} />
-        <LabeledField label="SWIFT / BIC" value={s.swift} onChange={(v) => setS({ ...s, swift: v })} />
+        <div className="border-t border-outline-variant/30 pt-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold tracking-wide text-outline uppercase">Bankovní spojení</p>
+            <button
+              type="button"
+              onClick={() => setAccounts((prev) => [...prev, emptyBankAccount()])}
+              disabled={accounts.length >= 20}
+              className="inline-flex items-center gap-1 text-primary text-[11px] font-semibold hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer"
+            >
+              <Icon name="add" className="text-sm" />
+              Přidat účet
+            </button>
+          </div>
+          {accounts.length > 1 && (
+            <p className="text-[11px] text-on-surface-variant leading-snug">
+              První účet je výchozí pro nové faktury. Na faktuře můžete vybrat jiný.
+            </p>
+          )}
+          {accounts.map((a, i) => (
+            <SupplierBankAccountRow
+              key={a.id}
+              account={a}
+              isDefault={i === 0}
+              canRemove={accounts.length > 1}
+              showHeader={accounts.length > 1}
+              onPatch={patchAccount}
+              onRemove={removeAccount}
+              onMakeDefault={makeDefaultAccount}
+            />
+          ))}
+        </div>
         <LabeledField
           label="E-mail"
           value={s.email}
@@ -3555,6 +3621,77 @@ function SupplierForm(props: {
         <LabeledField label="Web" value={s.web} onChange={(v) => setS({ ...s, web: v })} />
         <p className="text-[11px] italic text-on-surface-variant/90">Podnikatel je zapsán v živnostenském rejstříku.</p>
       </div>
+    </div>
+  );
+}
+
+function SupplierBankAccountRow(props: {
+  account: SupplierBankAccount;
+  isDefault: boolean;
+  canRemove: boolean;
+  showHeader: boolean;
+  onPatch: (id: string, patch: Partial<SupplierBankAccount>) => void;
+  onRemove: (id: string) => void;
+  onMakeDefault: (id: string) => void;
+}) {
+  const { account: a, onPatch } = props;
+  const id = a.id;
+  const onAutofillIbanSwift = useCallback(
+    (iban: string, swift: string | undefined) => {
+      onPatch(id, { iban, ...(swift !== undefined ? { swift } : {}) });
+    },
+    [id, onPatch],
+  );
+
+  return (
+    <div
+      className={
+        props.showHeader
+          ? "rounded-lg border border-outline-variant/40 p-3 sm:p-4 space-y-3"
+          : "space-y-3"
+      }
+    >
+      {props.showHeader && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-on-surface">
+            {props.isDefault ? "Výchozí účet" : "Další účet"}
+          </span>
+          <div className="flex items-center gap-3">
+            {!props.isDefault && (
+              <button
+                type="button"
+                onClick={() => props.onMakeDefault(id)}
+                className="text-primary text-[11px] font-semibold hover:underline cursor-pointer"
+              >
+                Nastavit jako výchozí
+              </button>
+            )}
+            {props.canRemove && (
+              <button
+                type="button"
+                onClick={() => props.onRemove(id)}
+                className="text-error text-[11px] font-semibold hover:underline cursor-pointer"
+              >
+                Odebrat
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {props.showHeader && (
+        <LabeledField
+          label="Název účtu (nepovinné)"
+          value={a.label}
+          onChange={(v) => onPatch(id, { label: v })}
+        />
+      )}
+      <BankAccountField
+        value={a.bankAccount}
+        onChange={(v) => onPatch(id, { bankAccount: v })}
+        onAutofillIbanSwift={onAutofillIbanSwift}
+      />
+      <LabeledField label="IBAN" value={a.iban} onChange={(v) => onPatch(id, { iban: v })} />
+      <LabeledField label="SWIFT / BIC" value={a.swift} onChange={(v) => onPatch(id, { swift: v })} />
     </div>
   );
 }
@@ -3579,6 +3716,7 @@ function InvoiceEditor(props: {
   busy: boolean;
   buyerDirectory: BuyerDirectoryEntry[];
   showPastBuyersDirectory: boolean;
+  supplierBankAccounts?: SupplierBankAccount[];
   publicMode?: boolean;
 }) {
   const { draft, setDraft } = props;
@@ -3688,6 +3826,13 @@ function InvoiceEditor(props: {
   const bankLabel =
     draft.supplier.bankAccount.trim() ||
     (draft.supplier.iban ? `IBAN …${draft.supplier.iban.slice(-4)}` : "Doplňte účet v nastavení");
+
+  const bankAccountOptions = (props.supplierBankAccounts ?? []).filter(
+    (a) => a.bankAccount.trim() || a.iban.trim(),
+  );
+  // Starší faktura může mít účet, který už v profilu není — pak ho necháme jako zvláštní volbu.
+  const selectedBankAccountId =
+    bankAccountOptions.find((a) => sameBankAccount(draft.supplier, a))?.id ?? "current";
 
   const taxLabel = draft.supplier.neplavecDph ? "Základ daně (0 %)" : "Základ daně (DPH)";
   const isNew = draft.id == null;
@@ -3979,12 +4124,21 @@ function InvoiceEditor(props: {
                 ) : (
                   <div className="relative">
                     <select
-                      className="w-full px-3 py-2.5 text-sm bg-surface-container-low/90 border border-outline-variant/50 rounded-lg focus:ring-2 focus:ring-primary/20 appearance-none text-on-surface geist-transition"
-                      value="main"
-                      disabled
+                      className="w-full px-3 py-2.5 pr-8 text-sm bg-surface-container-low/90 border border-outline-variant/50 rounded-lg focus:ring-2 focus:ring-primary/20 appearance-none text-on-surface geist-transition disabled:opacity-75"
+                      value={selectedBankAccountId}
+                      disabled={paidLocked || bankAccountOptions.length + (selectedBankAccountId === "current" ? 1 : 0) <= 1}
+                      onChange={(e) => {
+                        const acc = bankAccountOptions.find((a) => a.id === e.target.value);
+                        if (acc) setDraft({ ...draft, supplier: applyBankAccount(draft.supplier, acc) });
+                      }}
                       aria-label="Bankovní účet"
                     >
-                      <option value="main">{bankLabel}</option>
+                      {selectedBankAccountId === "current" && <option value="current">{bankLabel}</option>}
+                      {bankAccountOptions.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {bankAccountOptionLabel(a)}
+                        </option>
+                      ))}
                     </select>
                     <Icon
                       name="expand_more"

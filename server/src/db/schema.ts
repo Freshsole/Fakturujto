@@ -8,6 +8,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { SupplierBankAccount } from "../lib/types.js";
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -33,6 +34,7 @@ export const suppliers = pgTable("suppliers", {
   bankAccount: text("bank_account").notNull().default(""),
   iban: text("iban").notNull().default(""),
   swift: text("swift").notNull().default(""),
+  bankAccounts: jsonb("bank_accounts").$type<SupplierBankAccount[]>().notNull().default([]),
   email: text("email").notNull().default(""),
   phone: text("phone").notNull().default(""),
   web: text("web").notNull().default(""),

@@ -1,3 +1,12 @@
+export type SupplierBankAccount = {
+  id: string;
+  /** Volitelný název pro výběr na faktuře, např. „EUR účet“. */
+  label: string;
+  bankAccount: string;
+  iban: string;
+  swift: string;
+};
+
 export type Supplier = {
   name: string;
   address: string;
@@ -6,6 +15,11 @@ export type Supplier = {
   bankAccount: string;
   iban: string;
   swift: string;
+  /**
+   * Všechna bankovní spojení z profilu; první je výchozí a zrcadlí se do bankAccount/iban/swift.
+   * Na uložené faktuře se nepoužívá — tam platí jen bankAccount/iban/swift vybraného účtu.
+   */
+  bankAccounts?: SupplierBankAccount[];
   email: string;
   phone: string;
   web: string;

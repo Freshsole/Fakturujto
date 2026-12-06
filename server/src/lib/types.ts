@@ -32,6 +32,14 @@ export function toPublicUser(row: typeof users.$inferSelect): PublicUser {
   };
 }
 
+export type SupplierBankAccount = {
+  id: string;
+  label: string;
+  bankAccount: string;
+  iban: string;
+  swift: string;
+};
+
 export type SupplierBody = {
   name: string;
   address: string;
@@ -40,13 +48,15 @@ export type SupplierBody = {
   bankAccount: string;
   iban: string;
   swift: string;
+  /** Všechna bankovní spojení; první je výchozí a zrcadlí se do bankAccount/iban/swift. */
+  bankAccounts: SupplierBankAccount[];
   email: string;
   phone: string;
   web: string;
 };
 
 export type InvoicePayload = {
-  supplier: SupplierBody;
+  supplier: Omit<SupplierBody, "bankAccounts">;
   buyer: { name: string; address: string; ico: string; dic: string };
   number: string;
   constantSymbol: string;

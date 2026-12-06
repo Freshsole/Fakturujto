@@ -10,6 +10,14 @@ export const supplierRouter = Router();
 
 supplierRouter.use(requireAuth);
 
+const bankAccountSchema = z.object({
+  id: z.string().max(64),
+  label: z.string().max(120),
+  bankAccount: z.string().max(64),
+  iban: z.string().max(64),
+  swift: z.string().max(32),
+});
+
 const supplierSchema = z.object({
   name: z.string(),
   address: z.string(),
@@ -18,6 +26,8 @@ const supplierSchema = z.object({
   bankAccount: z.string(),
   iban: z.string(),
   swift: z.string(),
+  // Chybí-li (starší klient), uložené účty se nemění.
+  bankAccounts: z.array(bankAccountSchema).max(20).optional(),
   email: z.string(),
   phone: z.string(),
   web: z.string(),
@@ -32,6 +42,7 @@ function emptySupplier(): SupplierBody {
     bankAccount: "",
     iban: "",
     swift: "",
+    bankAccounts: [],
     email: "",
     phone: "",
     web: "",
@@ -47,6 +58,7 @@ function rowToSupplier(row: typeof suppliers.$inferSelect): SupplierBody {
     bankAccount: row.bankAccount,
     iban: row.iban,
     swift: row.swift,
+    bankAccounts: Array.isArray(row.bankAccounts) ? row.bankAccounts : [],
     email: row.email,
     phone: row.phone,
     web: row.web,
